@@ -23,7 +23,6 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.SharedPreferences;
-import android.app.DownloadManager;
 import android.net.Uri;
 import android.os.Environment;
 import android.webkit.MimeTypeMap;
@@ -398,12 +397,12 @@ public class MainActivity extends Activity implements PageView.Listener {
                     noSession = true;
                 } catch (Throwable e) {
                     error = e.toString();
-                    Log.e(TAG, "Anfrage fehlgeschlagen: " + path, e);
+                    Log.e(TAG, "Anfrage fehlgeschlagen: " + path.split("\\?")[0], e);
                 }
                 final Page fp = p;
                 final String ferr = error;
                 final boolean fns = noSession;
-                Log.d(TAG, path.substring(0, Math.min(60, path.length())) + " -> "
+                Log.d(TAG, path.split("\\?")[0] + " -> "
                         + (p != null ? p.items.length + " Items" : "kein Ergebnis")
                         + ", " + bytes + " Zeichen, Netz " + netMs + "ms, Parse " + parseMs + "ms");
                 ui.post(new Runnable() {
@@ -496,37 +495,119 @@ public class MainActivity extends Activity implements PageView.Listener {
                 .show();
     }
 
+    private static final int REQ_STORAGE = 9422;
+    private String pendingDlUrl, pendingDlName;
+
     private void enqueueDownload(String url, String filename) {
+        // Android 6-9: Speicherrecht zur Laufzeit; bis 5.1 gilt es ab Installation
+        if (Build.VERSION.SDK_INT >= 23 && Build.VERSION.SDK_INT < 29 && !hasStorage()) {
+            pendingDlUrl = url;
+            pendingDlName = filename;
+            askStorage();
+            return;
+        }
+        saveDownload(url, filename);
+    }
+
+    @android.annotation.TargetApi(23)
+    private boolean hasStorage() {
+        return checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    @android.annotation.TargetApi(23)
+    private void askStorage() {
+        requestPermissions(new String[]{android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_STORAGE);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        if (requestCode != REQ_STORAGE || pendingDlUrl == null) return;
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+            saveDownload(pendingDlUrl, pendingDlName);
+        } else {
+            Toast.makeText(this, getString(R.string.download_failed, pendingDlName), Toast.LENGTH_LONG).show();
+        }
+        pendingDlUrl = null;
+    }
+
+    private void saveDownload(final String url, String filename) {
+        String clean = filename.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_").replaceAll("^\\.+", "");
+        final String safe = clean.length() == 0 ? "download.bin" : clean;
+        Toast.makeText(this, getString(R.string.download_started, safe), Toast.LENGTH_SHORT).show();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String error = null;
+                try {
+                    if (Build.VERSION.SDK_INT >= 29) saveToMediaStore(url, safe);
+                    else saveToFile(url, safe);
+                } catch (Exception e) {
+                    Log.e(TAG, "Download fehlgeschlagen: " + e.getClass().getName());
+                    error = e.getMessage() != null ? e.getMessage() : e.toString();
+                }
+                final String msg = error == null ? getString(R.string.download_done, safe)
+                        : getString(R.string.download_failed, error);
+                ui.post(new Runnable() {
+                    @Override
+                    public void run() {
+                        Toast.makeText(getApplicationContext(), msg, Toast.LENGTH_LONG).show();
+                    }
+                });
+            }
+        }, "download").start();
+    }
+
+    private void saveToFile(String url, String name) throws java.io.IOException {
+        java.io.File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new java.io.IOException("no download folder");
+        int dot = name.lastIndexOf('.');
+        String base = dot > 0 ? name.substring(0, dot) : name;
+        String ext = dot > 0 ? name.substring(dot) : "";
+        java.io.File f = new java.io.File(dir, name);
+        for (int i = 1; f.exists(); i++) f = new java.io.File(dir, base + " (" + i + ")" + ext);
+        boolean ok = false;
         try {
-            DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
-            if (dm == null) {
-                Toast.makeText(this, R.string.download_manager_unavailable, Toast.LENGTH_SHORT).show();
-                return;
-            }
-            // Dateiname bereinigen
-            String safe = filename.replaceAll("[\\/:*?\"<>|]", "_");
-            if (safe.length() == 0) safe = "download.bin";
-            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
-            req.setTitle(safe);
-            req.setDescription("DTMiniBrowserAE");
-            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            req.setAllowedOverRoaming(true);
+            java.io.OutputStream out = new java.io.FileOutputStream(f);
             try {
-                req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, safe);
-            } catch (Exception e) {
-                req.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, safe);
+                Net.download(url, out);
+            } finally {
+                out.close();
             }
-            String ext = "";
-            int dot = safe.lastIndexOf('.');
-            if (dot >= 0) ext = safe.substring(dot + 1).toLowerCase();
-            String mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
-            if (mime != null) req.setMimeType(mime);
-            long id = dm.enqueue(req);
-            Toast.makeText(this, getString(R.string.download_started, safe), Toast.LENGTH_SHORT).show();
-            Log.d(TAG, "Download enqueued id=" + id + " url=" + url);
-        } catch (Exception e) {
-            Log.e(TAG, "Download fehlgeschlagen", e);
-            Toast.makeText(this, getString(R.string.download_failed, e.getMessage()), Toast.LENGTH_LONG).show();
+            ok = true;
+        } finally {
+            if (!ok) f.delete();
+        }
+        android.media.MediaScannerConnection.scanFile(getApplicationContext(),
+                new String[]{f.getAbsolutePath()}, null, null);
+    }
+
+    @android.annotation.TargetApi(29)
+    private void saveToMediaStore(String url, String name) throws java.io.IOException {
+        android.content.ContentResolver cr = getContentResolver();
+        android.content.ContentValues v = new android.content.ContentValues();
+        v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name);
+        String mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(
+                name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.US));
+        if (mime != null) v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime);
+        v.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1);
+        Uri item = cr.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+        if (item == null) throw new java.io.IOException("no download folder");
+        boolean ok = false;
+        try {
+            java.io.OutputStream out = cr.openOutputStream(item);
+            if (out == null) throw new java.io.IOException("no output stream");
+            try {
+                Net.download(url, out);
+            } finally {
+                out.close();
+            }
+            v.clear();
+            v.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0);
+            cr.update(item, v, null, null);
+            ok = true;
+        } finally {
+            if (!ok) cr.delete(item, null, null);
         }
     }
 
@@ -914,11 +995,10 @@ public class MainActivity extends Activity implements PageView.Listener {
                 if (etTok != null) etTok.setText(p[2]);
                 Net.setAuthToken(p[2]);
             }
-            if (p.length >= 4) {
-                String fp = p[3].trim().toLowerCase();
-                if (etFp != null) etFp.setText(fp);
-                Net.setCertFingerprint(fp);
-            }
+            // fehlt der Fingerprint, darf kein alter vom vorherigen Server bleiben
+            String fp = p.length >= 4 ? p[3].trim().toLowerCase(Locale.US) : "";
+            if (etFp != null) etFp.setText(fp);
+            Net.setCertFingerprint(fp);
             return true;
         }
         if (p[0].equals("dtmini:token") && p.length >= 2) {

@@ -20,6 +20,7 @@ import android.util.Log;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.UnsupportedEncodingException;
 import java.net.HttpURLConnection;
 import java.net.InetAddress;
@@ -92,7 +93,7 @@ public class Net {
         return fetch(url);
     }
 
-    private static byte[] fetch(String url) throws IOException {
+    private static HttpURLConnection open(String url) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(8000);
         c.setReadTimeout(70000);
@@ -100,8 +101,38 @@ public class Net {
             c.setRequestProperty("X-Mini-Token", authToken);
         }
         if (c instanceof HttpsURLConnection) {
-            installPinnedSsl((HttpsURLConnection) c, certFp);
+            configureSsl((HttpsURLConnection) c, certFp);
         }
+        return c;
+    }
+
+    /** Laedt eine Datei mit Token und Zertifikats-Pinning direkt in den Stream. */
+    public static void download(String url, OutputStream out) throws IOException {
+        HttpURLConnection c = open(url);
+        try {
+            int code = c.getResponseCode();
+            if (code != 200) throw new IOException("HTTP " + code);
+            InputStream in = c.getInputStream();
+            try {
+                byte[] buf = new byte[16384];
+                long total = 0;
+                int n;
+                while ((n = in.read(buf)) >= 0) {
+                    out.write(buf, 0, n);
+                    total += n;
+                }
+                String len = c.getHeaderField("Content-Length");
+                if (len != null && total != Long.parseLong(len)) throw new IOException("incomplete");
+            } finally {
+                in.close();
+            }
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    private static byte[] fetch(String url) throws IOException {
+        HttpURLConnection c = open(url);
         try {
             int code = c.getResponseCode();
             if (code == 204) return null;
@@ -130,14 +161,24 @@ public class Net {
         }
     }
 
+    private static SSLSocketFactory systemFactory;
+
     /**
-     * TrustManager: bei gesetztem Fingerprint nur dieses Zertifikat, sonst (Dev)
-     * jedes Zertifikat akzeptieren – Hostname-Check aus (selbstsigniert / IP).
-     * TLS 1.2 auf Android 4.x aktivieren (sonst "connection closed by peer").
+     * Ohne Fingerprint: normale Zertifikats- und Hostname-Pruefung des Systems.
+     * Mit Fingerprint: nur genau dieses Zertifikat (selbstsigniert / IP moeglich).
+     * In beiden Faellen TLS 1.2 auf Android 4.x aktivieren.
      */
-    private static void installPinnedSsl(HttpsURLConnection c, final String expectedFp) {
+    private static void configureSsl(HttpsURLConnection c, final String expectedFp) {
         try {
-            final boolean pin = expectedFp != null && expectedFp.length() > 0;
+            if (expectedFp == null || expectedFp.length() == 0) {
+                synchronized (Net.class) {
+                    if (systemFactory == null) {
+                        systemFactory = new Tls12SocketFactory(HttpsURLConnection.getDefaultSSLSocketFactory());
+                    }
+                }
+                c.setSSLSocketFactory(systemFactory);
+                return;
+            }
             TrustManager[] tms = new TrustManager[]{
                     new X509TrustManager() {
                         @Override
@@ -149,10 +190,6 @@ public class Net {
                                 throws java.security.cert.CertificateException {
                             if (chain == null || chain.length == 0) {
                                 throw new java.security.cert.CertificateException("empty chain");
-                            }
-                            if (!pin) {
-                                // Kein Fingerprint gesetzt: selbstsigniert trotzdem erlauben
-                                return;
                             }
                             String fp = sha256Hex(chain[0].getEncoded());
                             if (!expectedFp.equalsIgnoreCase(fp)) {
@@ -199,7 +236,7 @@ public class Net {
                     String[] supported = ssl.getSupportedProtocols();
                     List<String> enabled = new ArrayList<String>();
                     // Reihenfolge: erst was alte Geraete sicher koennen
-                    String[] prefer = new String[] { "TLSv1", "TLSv1.1", "TLSv1.2" };
+                    String[] prefer = new String[] { "TLSv1", "TLSv1.1", "TLSv1.2", "TLSv1.3" };
                     for (String want : prefer) {
                         for (String p : supported) {
                             if (want.equals(p)) {

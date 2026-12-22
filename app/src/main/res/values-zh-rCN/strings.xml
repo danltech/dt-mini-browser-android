@@ -26,7 +26,7 @@
   <string name="cancel">取消</string>
   <string name="download_started">开始下载：%1$s</string>
   <string name="download_failed">下载失败：%1$s</string>
-  <string name="download_manager_unavailable">下载管理器不可用</string>
+  <string name="download_done">下载已保存：%1$s</string>
   <string name="certificate">证书</string>
   <string name="certificate_for">证书：%1$s</string>
   <string name="conn_insecure">连接不安全（HTTP）。\n未使用证书。\n\n其他人可能会读取或修改数据。</string>

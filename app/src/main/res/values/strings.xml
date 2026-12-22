@@ -33,7 +33,7 @@
   <string name="cancel">Cancel</string>
   <string name="download_started">Download started: %1$s</string>
   <string name="download_failed">Download failed: %1$s</string>
-  <string name="download_manager_unavailable">DownloadManager not available</string>
+  <string name="download_done">Download saved: %1$s</string>
 
   <!-- Certificate dialog -->
   <string name="certificate">Certificate</string>

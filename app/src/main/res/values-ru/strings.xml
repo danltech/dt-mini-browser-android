@@ -34,7 +34,7 @@
     <string name="cancel">Отмена</string>
     <string name="download_started">Загрузка началась: %1$s</string>
     <string name="download_failed">Не удалось скачать: %1$s</string>
-    <string name="download_manager_unavailable">Менеджер загрузок недоступен</string>
+    <string name="download_done">Файл сохранён: %1$s</string>
 
     <!-- Certificate dialog -->
     <string name="certificate">Сертификат</string>

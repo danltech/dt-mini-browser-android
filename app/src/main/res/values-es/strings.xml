@@ -26,7 +26,7 @@
   <string name="cancel">Cancelar</string>
   <string name="download_started">Descarga iniciada: %1$s</string>
   <string name="download_failed">Error al descargar: %1$s</string>
-  <string name="download_manager_unavailable">DownloadManager no está disponible</string>
+  <string name="download_done">Descarga guardada: %1$s</string>
   <string name="certificate">Certificado</string>
   <string name="certificate_for">Certificado: %1$s</string>
   <string name="conn_insecure">La conexión no es segura (HTTP).\nNo se utiliza ningún certificado.\n\nOtras personas pueden leer o modificar los datos.</string>

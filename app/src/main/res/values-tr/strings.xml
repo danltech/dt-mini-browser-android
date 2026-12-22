@@ -26,7 +26,7 @@
   <string name="cancel">İptal</string>
   <string name="download_started">İndirme başladı: %1$s</string>
   <string name="download_failed">İndirme başarısız: %1$s</string>
-  <string name="download_manager_unavailable">DownloadManager kullanılamıyor</string>
+  <string name="download_done">İndirme kaydedildi: %1$s</string>
   <string name="certificate">Sertifika</string>
   <string name="certificate_for">Sertifika: %1$s</string>
   <string name="conn_insecure">Bağlantı güvenli değil (HTTP).\nHerhangi bir sertifika kullanılmıyor.\n\nBaşkaları verileri okuyabilir veya değiştirebilir.</string>

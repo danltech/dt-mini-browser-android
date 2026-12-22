@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.4-beta (versionCode 14)
+- Security: without a fingerprint, HTTPS certificates and hostnames are now verified normally (self-signed servers need the fingerprint from the setup QR code)
+- Fixed downloads with token / self-signed HTTPS; storage permission is requested on Android 6-9
+- Setup without fingerprint clears the old one
+- Typed text is no longer written to the log
+
 ## 1.0-beta (versionCode 10)
 - Setup via QR code scan or pasted setup text (token and certificate fingerprint)
 - Link menu: open in new tab, copy link address / text
